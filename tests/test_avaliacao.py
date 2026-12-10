@@ -3,6 +3,7 @@ import pytest
 
 from fraude.avaliacao import (
     custo,
+    limiar_por_capacidade,
     matriz,
     melhor_limiar_por_custo,
     metricas,
@@ -118,3 +119,29 @@ def test_matriz_de_confusao(previsoes):
 
     assert valores.shape == (2, 2)
     assert valores[1, 1] == 4
+
+
+class TestCapacidade:
+    def test_respeita_o_teto_de_alertas(self):
+        rng = np.random.default_rng(0)
+        y = rng.integers(0, 2, 400)
+        prob = np.clip(0.2 + 0.6 * y + rng.normal(0, 0.2, 400), 0, 1)
+
+        resultado = limiar_por_capacidade(y, prob, capacidade=0.25)
+
+        assert resultado["taxa_alertas"] <= 0.25
+        assert resultado["lift"] >= 1.0
+        assert resultado["sensibilidade"] > 0
+
+    def test_capacidade_invalida(self):
+        with pytest.raises(ValueError):
+            limiar_por_capacidade([0, 1], [0.2, 0.8], capacidade=1.5)
+
+    def test_sem_corte_viavel(self):
+        y = [0, 0, 0, 1]
+        prob = [0.1, 0.2, 0.9, 0.95]
+
+        resultado = limiar_por_capacidade(y, prob, capacidade=0.01)
+
+        assert resultado["sensibilidade"] == 0.0
+        assert np.isnan(resultado["lift"])

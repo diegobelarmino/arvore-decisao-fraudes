@@ -1,77 +1,86 @@
 # Classificação de fraudes com árvore de decisão
 
-Banco SeguraMais: modelo de classificação de transações fraudulentas com árvore de decisão, avaliação por sensibilidade e especificidade, escolha de limiar por custo e análise crítica do resultado.
+Banco SeguraMais: modelo de classificação de transações fraudulentas com árvore de decisão, avaliado por sensibilidade e especificidade, com limiar escolhido por custo e comparação com a política de não fazer nada.
 
 ## Resumo
 
 | Item | Resultado |
 | --- | --- |
-| Transações | 10.000 (7.000 treino / 3.000 teste) |
-| Taxa de fraude | 3,03% |
-| Árvore escolhida | profundidade 3, mínimo de 100 por folha, 5 folhas |
-| ROC-AUC (validação cruzada) | 0,799 |
-| ROC-AUC (teste) | 0,762 |
-| PR-AUC (teste) | 0,124 |
-| Limiar escolhido | 0,30 (custo mínimo) |
-| Sensibilidade / especificidade | 0,725 / 0,750 |
-| Precisão | 0,083 |
-| Custo estimado no teste | R$ 35.905,00 |
+| Transações | 13.000 (9.100 treino / 3.900 teste) |
+| Taxa de fraude | 11,00% |
+| Árvore escolhida | profundidade 2, mínimo de 50 por folha, 4 folhas |
+| ROC-AUC (validação cruzada) | 0,602 |
+| ROC-AUC (teste) | 0,614 |
+| PR-AUC (teste) | 0,151 |
+| Limiar de custo mínimo (sem restrição) | 0,10 |
+| Sensibilidade / especificidade (custo) | 1,000 / 0,000 |
+| Operação com 20% de capacidade | 15,10% de alertas, sensibilidade 0,263 |
+| Lift sobre revisão aleatória | 1,74× |
+| Precisão (operacional) | 0,192 |
+| Custo do modelo no teste | R$ 52.065,00 |
+| Custo de não fazer nada | R$ 429.000,00 |
 
-## 1. Dados e geração
+> **Achado principal:** o sinal é fraco. A árvore fica em ROC-AUC 0,614 — pouco acima do acaso — e, pelo custo, a política ótima seria sinalizar tudo, o que dispensa modelo. Onde ela agrega é na triagem: com 20% de capacidade de revisão, captura 26,34% das fraudes, 1,74× o esperado por sorteio. O relatório mostra as duas conclusões, sem escolher a mais bonita.
 
-O CSV do desafio está no zip da plataforma e não é público. Para o projeto ser reprodutível, a base é **gerada** por `dados.gerar()` com o processo documentado no próprio módulo: ~3% de fraude, sinal aprendível mas imperfeito. As colunas são as do enunciado.
+## 1. Origem dos dados
 
-| Coluna | Papel |
+Dataset oficial do desafio, publicado no repositório `rocketseat-education/Desenvolvimento-de-IA` (commit `1a49732`): 13.000 transações, de 2022 a 2025, 11,00% de fraude.
+
+| Coluna | Tratamento |
 | --- | --- |
-| Cliente | identificador (não entra no modelo) |
-| Tipo de Transação | categórica: Pix, Saque, Débito, Crédito |
-| Valor da Transação | numérica contínua |
+| Cliente | identificador; ~1 transação por cliente, não entra no modelo |
+| Tipo de Transação | normalizado (`PIX` → Pix) e em one-hot |
+| Valor da Transação | numérica |
 | Valor Anterior à Transação | saldo antes |
-| Valor Após a Transação | saldo depois |
-| Horário da Transação | 0 a 23 |
+| Valor Após a Transação | saldo depois; base de `saldo_negativo` |
+| Horário da Transação | timestamp → `hora` (0-23) e `dia_da_semana` (0-6) |
 | Classe | alvo: 1 fraude, 0 legítima |
 
-Não há valores nulos, a classe é binária e todos os valores são positivos. A base é desbalanceada por construção — é o que torna o problema realista.
+Não há valores nulos. O horário chegou como timestamp completo — sem converter, não daria para usar como feature. `Cliente` tem quase um registro por cliente, então não carrega histórico e fica fora do modelo.
 
 ## 2. Análise exploratória
 
 | Classe | Transações | Proporção |
 | --- | --- | --- |
-| Legítima | 9.697 | 96,97% |
-| Fraude | 303 | 3,03% |
+| Legítima | 11.570 | 89,00% |
+| Fraude | 1.430 | 11,00% |
 
-Com essa proporção, **acurácia é inútil**: um modelo que nunca acusa fraude acerta 96,97% e não protege ninguém. As métricas do relatório são sensibilidade e especificidade.
+Aqui acurácia é uma armadilha: prever sempre 'legítima' acerta 89,00%. Qualquer modelo precisa ser julgado por sensibilidade e especificidade — e, no fim, por custo.
 
-| Variável | Média (legítima) | Média (fraude) | Diferença relativa |
+| Variável | Média (legítima) | Média (fraude) | Diferença |
 | --- | --- | --- | --- |
-| Valor da Transação | 401 | 1.062 | +164,9% |
-| Valor Anterior à Transação | 12.630 | 9.756 | -22,8% |
-| Valor Após a Transação | 12.230 | 8.694 | -28,9% |
-| Horário da Transação | 12 | 8 | -34,6% |
+| Valor da Transação | 2.506 | 2.558 | +2,1% |
+| Valor Anterior à Transação | 7.548 | 7.539 | -0,1% |
+| Valor Após a Transação | 5.042 | 4.980 | -1,2% |
+| hora | 11 | 10 | -14,3% |
+| dia_da_semana | 3 | 3 | -1,1% |
 
-### Taxa de fraude por grupo
+### Taxa de fraude por tipo e horário
 
-| Tipo de transação | Transações | Fraudes | Taxa |
+| Tipo | Transações | Fraudes | Taxa |
 | --- | --- | --- | --- |
-| Pix | 3.996 | 168 | 4,20% |
-| Saque | 1.456 | 55 | 3,78% |
-| Crédito | 1.454 | 28 | 1,93% |
-| Débito | 3.094 | 52 | 1,68% |
-| Faixa de horário | Transações | Fraudes | Taxa |
+| Pix | 3.274 | 396 | 12,10% |
+| Débito | 3.290 | 373 | 11,34% |
+| Saque | 3.244 | 344 | 10,60% |
+| Crédito | 3.192 | 317 | 9,93% |
+| Dia | Transações | Fraudes | Taxa |
 | --- | --- | --- | --- |
-| madrugada (0-5) | 2.444 | 171 | 7,00% |
-| tarde (12-17) | 2.515 | 50 | 1,99% |
-| manhã (6-11) | 2.496 | 42 | 1,68% |
-| noite (18-23) | 2.545 | 40 | 1,57% |
+| seg | 1.879 | 209 | 11,12% |
+| ter | 1.854 | 215 | 11,60% |
+| qua | 1.861 | 204 | 10,96% |
+| qui | 1.854 | 203 | 10,95% |
+| sex | 1.841 | 205 | 11,14% |
+| sáb | 1.833 | 175 | 9,55% |
+| dom | 1.878 | 219 | 11,66% |
 
-A taxa de fraude cresce fora do horário comercial e em Pix/Saque — coerente com o processo que gerou os dados. Isso não é "descoberta": é a estrutura plantada, e o modelo deve recuperá-la.
+A taxa de fraude na madrugada (0h–5h) é 16,98% contra 7,93% no horário comercial — é o sinal mais visível do dataset. O tipo de transação praticamente não separa as classes, como a tabela mostra.
 
 ## 3. Preparação
 
-- Features derivadas: `razao_valor_saldo`, `saldo_negativo` e `hora_madrugada`.
+- `hora` e `dia_da_semana` extraídos do timestamp.
+- Derivadas: `razao_valor_saldo`, `saldo_negativo`, `hora_madrugada`, `fim_de_semana`.
 - `Tipo de Transação` em one-hot, com o primeiro nível como referência.
 - Sem padronização: árvore compara cortes, não distâncias.
-- Cliente é identificador e fica fora do modelo.
 
 ## 4. Modelo e seleção
 
@@ -79,91 +88,102 @@ Busca em grade com validação cruzada estratificada (5 folds), otimizando ROC-A
 
 | Profundidade | Mín. por folha | ROC-AUC CV | Desvio |
 | --- | --- | --- | --- |
-| 3 | 100 | 0,799 | 0,026 |
-| 3 | 10 | 0,796 | 0,019 |
-| 3 | 25 | 0,795 | 0,020 |
-| 3 | 50 | 0,795 | 0,024 |
-| 4 | 50 | 0,787 | 0,036 |
-| 4 | 25 | 0,786 | 0,033 |
+| 2 | 100 | 0,602 | 0,014 |
+| 2 | 50 | 0,602 | 0,014 |
+| 2 | 25 | 0,601 | 0,014 |
+| 5 | 100 | 0,601 | 0,025 |
+| 3 | 100 | 0,601 | 0,020 |
+| 2 | 10 | 0,600 | 0,013 |
 
-Melhor combinação: profundidade **3** e mínimo de **100** por folha; a poda testou 5 valores de `ccp_alpha` e **não melhorou** a validação (alpha 0): a árvore já era simples, com 5 folhas e profundidade 3.
-
-
-Poda é o que separa árvore de overfitting: sem ela, a árvore cresce até decorar o treino e perde generalização. Aqui o `min_samples_leaf` alto já fez esse papel.
-
-
-Um efeito prático de ter 5 folhas: a árvore só produz 5 probabilidades distintas. O limiar escolhido sempre cai entre duas delas — o que existe é o corte entre folhas, não um ajuste fino de probabilidade. Um ensemble teria granularidade maior.
+Melhor combinação: profundidade **2** e mínimo de **50** por folha; a poda testou 4 valores de `ccp_alpha` e não melhorou a validação (alpha 0): a árvore já era contida. A árvore final tem 4 folhas e profundidade 2.
 
 ## 5. Avaliação
 
-| Métrica | Limiar 0,50 | Limiar escolhido (0,30) |
+| Métrica | Limiar 0,50 | Operacional (limiar 0,64) |
 | --- | --- | --- |
-| Sensibilidade | 0,725 | 0,725 |
-| Especificidade | 0,750 | 0,750 |
-| Precisão | 0,083 | 0,083 |
-| F1 | 0,149 | 0,149 |
-| Acurácia balanceada | 0,738 | 0,738 |
-| ROC-AUC | 0,762 | 0,762 |
-| PR-AUC | 0,124 | 0,124 |
+| Sensibilidade | 0,485 | 0,263 |
+| Especificidade | 0,739 | 0,863 |
+| Precisão | 0,187 | 0,192 |
+| F1 | 0,270 | 0,222 |
+| Acurácia balanceada | 0,612 | 0,563 |
+| ROC-AUC | 0,614 | 0,614 |
+| PR-AUC | 0,151 | 0,151 |
 
 ### Matriz de confusão
 
 | Matriz de confusão | Previsto legítima | Previsto fraude |
 | --- | --- | --- |
-| Real legítima | 2.182 | 727 |
-| Real fraude | 25 | 66 |
+| Real legítima | 2.995 | 476 |
+| Real fraude | 316 | 113 |
 
-Dos 91 casos de fraude no teste, 66 foram detectados (72,53%) e 25 passaram. Dos legítimos, 727 foram bloqueados indevidamente.
+Dos 429 casos de fraude no teste, 113 foram detectados (26,34%) e 316 passaram. Dos legítimos, 476 foram sinalizados indevidamente.
 
-## 6. Trade-off e custo
+## 6. Trade-off, custo e capacidade
 
-O limiar não é detalhe técnico: ele decide quantos falsos alarmes o banco aceita para pegar mais fraude. Com custo de R$ 1.000,00 por fraude não detectada e R$ 15,00 por bloqueio indevido, o custo mínimo aparece em 0,30.
+Com R$ 1.000,00 por fraude não detectada e R$ 15,00 por bloqueio indevido, o custo mínimo aparece no limiar 0,10. A tabela mostra apenas os limiares em que a decisão muda — a árvore só produz algumas probabilidades distintas.
 
 | Limiar | Sensibilidade | Especificidade | Precisão | Custo total |
 | --- | --- | --- | --- | --- |
-| 0,10 | 0,956 | 0,083 | 0,032 | R$ 44.005,00 |
-| 0,30 | 0,725 | 0,750 | 0,083 | R$ 35.905,00 |
-| 0,55 | 0,495 | 0,886 | 0,120 | R$ 50.965,00 |
-| 0,75 | 0,264 | 0,977 | 0,261 | R$ 68.020,00 |
-| 0,95 | 0,000 | 1,000 | 0,000 | R$ 91.000,00 |
+| 0,10 | 1,000 | 0,000 | 0,110 | R$ 52.065,00 |
+| 0,45 | 0,485 | 0,739 | 0,187 | R$ 234.590,00 |
+| 0,65 | 0,189 | 0,908 | 0,203 | R$ 352.770,00 |
+| 0,70 | 0,000 | 1,000 | 0,000 | R$ 429.000,00 |
 
-Custo no limiar escolhido: **R$ 35.905,00** no teste (R$ 11,97 por transação). Baixar o limiar pega mais fraude e bloqueia mais cliente honesto; subir faz o contrário. Sem definir o custo, "equilíbrio" é opinião.
+**Achado desconfortável:** como uma fraude perdida custa 66× mais que um alarme falso, o custo mínimo é **sinalizar todas as transações** (limiar 0,10). O modelo não é necessário para essa política: custa R$ 52.065,00 contra R$ 429.000,00 de não fazer nada, mas quem sinaliza tudo também chega lá sem modelo.
+
+
+Onde o modelo agrega é na **priorização**: com um time que só consegue revisar uma fração das transações, ele ordena quem vai para a fila primeiro.
+
+| Capacidade de revisão | Alertas | Limiar | Sensibilidade | Especificidade | Lift |
+| --- | --- | --- | --- | --- | --- |
+| 10% de capacidade | 0,00% | sem corte | 0,000 | 1,000 | — |
+| 20% de capacidade | 15,10% | 0,64 | 0,263 | 0,863 | 1,74× |
+| 30% de capacidade | 28,56% | 0,42 | 0,485 | 0,739 | 1,70× |
+
+Com 20% de capacidade, o modelo cobre 15,10% da base e pega 26,34% das fraudes — 1,74× o que se obteria escolhendo transações ao acaso. É pouco em termos absolutos, mas é a diferença entre uma fila aleatória e uma fila priorizada.
+
+
+Com 10% de capacidade não há corte viável: a árvore tem poucas folhas e não oferece granularidade suficiente para operar nesse limite. Menos folhas significa menos pontos de corte — e um ensemble daria opções melhores aqui.
 
 ## 7. Interpretação
 
 | Feature | Importância |
 | --- | --- |
-| num__razao_valor_saldo | 0,537 |
-| num__Horário da Transação | 0,408 |
-| cat__Tipo de Transação_Pix | 0,055 |
-| num__Valor da Transação | 0,000 |
-| num__Valor Anterior à Transação | 0,000 |
-| num__Valor Após a Transação | 0,000 |
-| num__saldo_negativo | 0,000 |
-| num__hora_madrugada | 0,000 |
+| hora | 0,967 |
+| Valor Anterior à Transação | 0,033 |
+| Valor da Transação | 0,000 |
+| Valor Após a Transação | 0,000 |
+| dia_da_semana | 0,000 |
+| razao_valor_saldo | 0,000 |
+| saldo_negativo | 0,000 |
+| hora_madrugada | 0,000 |
 
-As três primeiras respondem por quase toda a importância: a razão valor/saldo, o horário bruto e o tipo Pix. As derivadas `saldo_negativo` e `hora_madrugada` ficam em zero — o horário contínuo e a razão já carregam a mesma informação. Feature derivada não é automaticamente útil: se a bruta já expressa a relação, a derivada só divide a importância.
+A árvore tem 4 folhas: as regras são legíveis e auditáveis. Uma única variável — `hora` — concentra 96,66% da importância; todo o resto quase não é usado. Isso explica o teto: a árvore aprendeu basicamente que madrugada é mais arriscada, e nada além. Interpretabilidade é a razão de usar árvore mesmo quando um ensemble teria AUC maior.
 
 ## 8. Análise final
 
-O modelo é **útil, mas não é bom** — e o enunciado permite dizer isso. Com ROC-AUC de 0,762, ele ordena risco melhor que o acaso, mas a precisão de 0,083 significa que, a cada 12 alertas, apenas um é fraude de verdade. Na prática, a maior parte do custo operacional vira análise manual de falso positivo.
+O resultado **não é bom**, e isso precisa ser dito sem rodeio. Com ROC-AUC de 0,614, o modelo está apenas 0,114 acima do acaso: as features disponíveis quase não separam fraude de legítima. A precisão de 0,192 no ponto operacional significa que a maioria dos alertas é falso positivo — operacionalmente, isso vira fila de análise manual.
 
 
-A sensibilidade de 72,53% deixa passar 25 fraudes no conjunto de teste — cada uma custa R$ 1.000,00. A especificidade de 75,01% bloqueia 727 clientes legítimos, cada um com atrito de R$ 15,00. O limiar escolhido reflete esse balanço, não uma preferência estética por 0,5.
+A acurácia simples no limiar operacional é 79,69% — abaixo da do modelo que nunca acusa (89,00%); a acurácia balanceada é 0,563. Julgar por acurácia levaria à conclusão errada de que o modelo não serve para nada. O que ele entrega é **ordenação**: com 20% de capacidade, pega 26,34% das fraudes, 1,74× o esperado por sorteio.
 
 
-O que limitaria o modelo na vida real: uma única árvore não captura interações complexas entre histórico do cliente, dispositivo, geolocalização e sequência de transações. As features disponíveis são poucas e estáticas. Com os dados deste desafio, o teto de AUC é baixo por construção — e um resultado de 0,80 é honesto, não fracasso.
+Mas o achado mais desconfortável vem do custo: com fraude perdida valendo 66× um alarme falso, a política ótima é **sinalizar tudo** — e para isso o modelo é dispensável. Ou seja: com as features disponíveis, o modelo não justifica a automação da decisão. Ele justifica a triagem, desde que exista um time com capacidade limitada.
 
 
-Próximos passos que fariam diferença: enriquecer as features (histórico por cliente, frequência, dispositivo, IP), tratar o desbalanceamento com amostragem ou `scale_pos_weight`, comparar com Random Forest/boosting mantendo a árvore como baseline interpretável, e operar com revisão humana em vez de bloqueio automático no limiar escolhido. A árvore é o ponto de partida certo: simples, auditável e capaz de dizer **por que** uma transação foi sinalizada.
+O que limitaria o modelo na vida real: as features são poucas e estáticas — valor, saldo e horário. Não há histórico do cliente (quase um registro por cliente), dispositivo, IP, localização, frequência ou sequência de transações. Fraude real aparece em padrões que essas colunas não capturam. O teto de AUC aqui é baixo por construção, e nenhum ajuste de hiperparâmetro resolve falta de informação.
+
+
+Próximos passos com chance real de ganho: enriquecer os dados (histórico e comportamento por cliente), comparar com Random Forest e boosting mantendo a árvore como baseline interpretável, e operar em regime de revisão humana — o modelo prioriza casos para análise, não bloqueia automaticamente. A árvore é o ponto de partida certo: simples, auditável e capaz de explicar **por que** uma transação foi sinalizada.
 
 ## 9. Limitações
 
-- A base é sintética: o sinal é o do gerador, não o de fraude real.
-- `Cliente` é usado só como identificador; não há histórico por cliente.
-- Os custos (R$ 1.000 e R$ 15) são hipóteses; o limiar depende deles.
-- Uma árvore só; ensembles tendem a ter AUC maior ao custo de interpretabilidade.
-- O split é estratificado e único no teste final; a seleção usou validação cruzada.
+- O sinal do dataset é fraco; nenhum modelo simples vai muito além de 0,62 de AUC.
+- `Cliente` é praticamente um identificador único — não há histórico por cliente.
+- Os custos (R$ 1.000 e R$ 15) são hipóteses; o limiar e a decisão dependem deles.
+- A árvore tem poucas folhas e não permite operar com capacidade muito baixa (10%).
+- Uma árvore só; ensembles tendem a AUC maior ao custo de interpretabilidade.
+- Um único split no teste final; a seleção usou validação cruzada.
 
 ## 10. Figuras
 
@@ -175,9 +195,9 @@ Próximos passos que fariam diferença: enriquecer as features (histórico por c
 
 ![Distribuições por classe](distribuicoes.png)
 
-### Taxa de fraude por tipo e horário
+### Taxa de fraude por tipo, hora e dia
 
-![Taxa de fraude por tipo e horário](taxas_por_grupo.png)
+![Taxa de fraude por tipo, hora e dia](taxas_por_grupo.png)
 
 ### Curvas ROC e precisão-revocação
 
@@ -205,7 +225,7 @@ Próximos passos que fariam diferença: enriquecer as features (histórico por c
 pip install -e ".[dev]"
 fraude resumo
 fraude relatorio
-fraude prever --tipo Pix --valor 4500 --saldo 800 --hora 3
+fraude prever --tipo Pix --valor 4500 --saldo 800 --hora 3 --dia 0
 pytest
 ```
 

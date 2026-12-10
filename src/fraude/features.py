@@ -1,8 +1,8 @@
 """Atributos derivados e pré-processamento.
 
-A árvore não precisa de escala, mas precisa de features que expressem o que um
-analista de fraude olha: o valor **em relação ao saldo**, se o saldo ficou
-negativo, se a transação foi de madrugada e qual o tipo.
+Além das colunas originais, o modelo recebe o que um analista de fraude olha:
+valor em relação ao saldo, saldo negativo, madrugada e fim de semana. O horário
+bruto em timestamp precisa virar `hora` antes de entrar — árvore não compara datas.
 """
 
 from __future__ import annotations
@@ -19,27 +19,31 @@ NUMERICAS = [
     "Valor da Transação",
     "Valor Anterior à Transação",
     "Valor Após a Transação",
-    "Horário da Transação",
+    "hora",
+    "dia_da_semana",
     "razao_valor_saldo",
     "saldo_negativo",
     "hora_madrugada",
+    "fim_de_semana",
 ]
 
 COLUNAS_ENTRADA = [
     "Valor da Transação",
     "Valor Anterior à Transação",
     "Valor Após a Transação",
-    "Horário da Transação",
+    "hora",
+    "dia_da_semana",
     CATEGORICA,
 ]
 
 
 def derivar(base: pd.DataFrame) -> pd.DataFrame:
-    """Acrescenta razão valor/saldo, saldo negativo e indicador de madrugada."""
+    """Acrescenta razão valor/saldo, saldo negativo, madrugada e fim de semana."""
     saida = base.copy()
     saida["razao_valor_saldo"] = saida["Valor da Transação"] / saida["Valor Anterior à Transação"]
     saida["saldo_negativo"] = (saida["Valor Após a Transação"] < 0).astype(int)
-    saida["hora_madrugada"] = (saida["Horário da Transação"] < 6).astype(int)
+    saida["hora_madrugada"] = (saida["hora"] < 6).astype(int)
+    saida["fim_de_semana"] = (saida["dia_da_semana"] >= 5).astype(int)
     return saida
 
 
@@ -69,7 +73,7 @@ def matriz(base: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     """X (com derivadas) e y."""
     completa = derivar(base)
     return completa[
-        COLUNAS_ENTRADA + ["razao_valor_saldo", "saldo_negativo", "hora_madrugada"]
+        COLUNAS_ENTRADA + ["razao_valor_saldo", "saldo_negativo", "hora_madrugada", "fim_de_semana"]
     ], completa[ALVO]
 
 

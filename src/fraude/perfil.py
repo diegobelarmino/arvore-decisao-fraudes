@@ -10,8 +10,11 @@ NUMERICAS = [
     "Valor da Transação",
     "Valor Anterior à Transação",
     "Valor Após a Transação",
-    "Horário da Transação",
+    "hora",
+    "dia_da_semana",
 ]
+
+DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
 def balanceamento(base: pd.DataFrame) -> pd.DataFrame:
@@ -28,7 +31,7 @@ def balanceamento(base: pd.DataFrame) -> pd.DataFrame:
 
 
 def descritivas_por_classe(base: pd.DataFrame) -> pd.DataFrame:
-    """Média e mediana das numéricas em cada classe, lado a lado."""
+    """Média de cada numérica em cada classe, com a diferença relativa."""
     grupo = base.groupby(ALVO)[NUMERICAS]
     tabela = pd.concat(
         {"media_legitima": grupo.mean().loc[0], "media_fraude": grupo.mean().loc[1]},
@@ -48,20 +51,23 @@ def taxa_por(base: pd.DataFrame, coluna: str) -> pd.DataFrame:
     ).sort_values("taxa", ascending=False)
 
 
-def taxa_por_faixa_de_hora(base: pd.DataFrame) -> pd.DataFrame:
-    """Taxa de fraude por faixa horária."""
-    faixas = pd.cut(
-        base["Horário da Transação"],
-        bins=[-1, 5, 11, 17, 23],
-        labels=["madrugada (0-5)", "manhã (6-11)", "tarde (12-17)", "noite (18-23)"],
-    )
-    return taxa_por(base.assign(faixa=faixas), "faixa")
+def taxa_por_hora(base: pd.DataFrame) -> pd.DataFrame:
+    """Taxa de fraude por hora do dia (0 a 23)."""
+    return taxa_por(base, "hora").sort_index()
+
+
+def taxa_por_dia(base: pd.DataFrame) -> pd.DataFrame:
+    """Taxa de fraude por dia da semana, com rótulo legível."""
+    tabela = taxa_por(base, "dia_da_semana").sort_index()
+    tabela.index = [DIAS[int(indice)] if 0 <= int(indice) <= 6 else "?" for indice in tabela.index]
+    return tabela
 
 
 def correlacoes(base: pd.DataFrame) -> pd.Series:
     """Correlação de Pearson de cada numérica com a classe."""
+    colunas = NUMERICAS + [ALVO]
     return (
-        base[NUMERICAS + [ALVO]]
+        base[colunas]
         .corr()[ALVO]
         .drop(ALVO)
         .sort_values(key=lambda serie: serie.abs(), ascending=False)

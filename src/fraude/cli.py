@@ -9,31 +9,28 @@ from pathlib import Path
 
 import pandas as pd
 
-from .dados import carregar, gerar, salvar, taxa_de_fraude
+from .dados import carregar
 from .features import COLUNAS_ENTRADA, derivar
 from .modelo import buscar_hiperparametros, treinar_final
 from .persistencia import salvar_modelo
 from .relatorio import CAMINHO_PADRAO, gerar_relatorio
 
-LIMIAR_PADRAO = 0.5
+COLS_DERIVADAS = ["razao_valor_saldo", "saldo_negativo", "hora_madrugada", "fim_de_semana"]
 
 
-def _garantir_base(caminho: str) -> pd.DataFrame:
-    origem = Path(caminho)
-    if not origem.exists():
-        salvar(gerar(), origem)
-    return carregar(origem)
+def _carregar(caminho: str) -> pd.DataFrame:
+    return carregar(Path(caminho))
 
 
 def _comando_resumo(args: argparse.Namespace) -> int:
-    base = _garantir_base(args.dados)
+    base = _carregar(args.dados)
     busca = buscar_hiperparametros(base)
-    modelo, resultado = treinar_final(
+    _, resultado = treinar_final(
         base, profundidade=busca.melhor_profundidade, folhas=busca.melhor_folhas
     )
 
     print(f"transações:        {len(base):,}".replace(",", "."))
-    print(f"taxa de fraude:    {taxa_de_fraude(base):.2%}")
+    print(f"taxa de fraude:    {base['Classe'].mean():.2%}")
     print(f"árvore:            profundidade {resultado.profundidade}, {resultado.folhas} por folha")
     print(f"ROC-AUC (teste):   {resultado.roc_auc:.3f}")
     print(f"limiar por custo:  {resultado.limiar:.2f}")
@@ -61,9 +58,9 @@ def _comando_relatorio(args: argparse.Namespace) -> int:
 
 
 def _comando_prever(args: argparse.Namespace) -> int:
-    base = _garantir_base(args.dados)
+    base = _carregar(args.dados)
     # Modelo rápido para consulta interativa; o relatório usa a busca completa.
-    modelo, resultado = treinar_final(base, profundidade=3, folhas=50)
+    modelo, resultado = treinar_final(base, profundidade=4, folhas=50)
 
     linha = pd.DataFrame(
         [
@@ -71,19 +68,20 @@ def _comando_prever(args: argparse.Namespace) -> int:
                 "Valor da Transação": args.valor,
                 "Valor Anterior à Transação": args.saldo,
                 "Valor Após a Transação": args.saldo - args.valor,
-                "Horário da Transação": args.hora,
+                "hora": args.hora,
+                "dia_da_semana": args.dia,
                 "Tipo de Transação": args.tipo,
             }
         ]
     )
     completa = derivar(linha)
-    X = completa[COLUNAS_ENTRADA + ["razao_valor_saldo", "saldo_negativo", "hora_madrugada"]]
+    X = completa[COLUNAS_ENTRADA + COLS_DERIVADAS]
     probabilidade = float(modelo.predict_proba(X)[0, 1])
     decidido = "FRAUDE" if probabilidade >= resultado.limiar else "legítima"
 
     print(
         f"transação: {args.tipo} de R$ {args.valor:,.2f} com saldo "
-        f"R$ {args.saldo:,.2f} às {args.hora}h"
+        f"R$ {args.saldo:,.2f} às {args.hora}h (dia {args.dia})"
     )
     print(f"probabilidade de fraude: {probabilidade:.3f}")
     print(f"limiar em uso:           {resultado.limiar:.2f}")
@@ -92,7 +90,7 @@ def _comando_prever(args: argparse.Namespace) -> int:
 
 
 def _comando_treinar(args: argparse.Namespace) -> int:
-    base = _garantir_base(args.dados)
+    base = _carregar(args.dados)
     busca = buscar_hiperparametros(base)
     modelo, resultado = treinar_final(
         base, profundidade=busca.melhor_profundidade, folhas=busca.melhor_folhas
@@ -127,6 +125,7 @@ def _construir_parser() -> argparse.ArgumentParser:
     prever.add_argument("--valor", type=float, required=True)
     prever.add_argument("--saldo", type=float, required=True)
     prever.add_argument("--hora", type=int, choices=range(0, 24), required=True)
+    prever.add_argument("--dia", type=int, choices=range(0, 7), default=2, help="0=seg ... 6=dom")
     prever.add_argument("--dados", default=CAMINHO_PADRAO)
     prever.set_defaults(func=_comando_prever)
 

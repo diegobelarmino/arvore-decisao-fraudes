@@ -1,30 +1,21 @@
-"""Dataset de transações do Banco SeguraMais.
+"""Leitura do dataset oficial de transações (Banco SeguraMais).
 
-O CSV do desafio está no zip da plataforma e não é público. Para o projeto ser
-reprodutível, este módulo **gera** uma base com as mesmas colunas descritas no
-enunciado, a partir de um processo documentado:
+O CSV vem do repositório `rocketseat-education/Desenvolvimento-de-IA`
+(commit 1a49732), com 13.000 transações de 2022 a 2025 e ~11% de fraude.
 
-    P(fraude) = sigmoid(-5.2
-                        + 3.0 · [valor/saldo > 0.7]
-                        + 2.2 · [valor > 3000]
-                        + 1.6 · [hora < 6]
-                        + 1.0 · [tipo é Pix ou Saque]
-                        + 1.0 · [saldo antes < 500])
-
-A base gerada tem ~3% de fraude — desbalanceada, como no mundo real — e um sinal
-aprendível, mas imperfeito: um modelo bom chega perto de 0,80 de AUC, não a 1,00.
-Isso é intencional: um dataset separável perfeitamente não ensinaria nada sobre
-trade-off entre sensibilidade e especificidade.
+O arquivo original usa nomes sem acento, `PIX` em maiúsculas e o horário como
+timestamp completo. Aqui tudo é normalizado para um esquema único, com `hora` e
+`dia_da_semana` derivados — sem isso, a coluna de horário não pode entrar no modelo.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-COLUNAS = [
+CANONICAS = [
     "Cliente",
     "Tipo de Transação",
     "Valor da Transação",
@@ -34,78 +25,108 @@ COLUNAS = [
     "Classe",
 ]
 
-TIPOS = ("Pix", "Saque", "Débito", "Crédito")
+SAIDA = [
+    "Cliente",
+    "Tipo de Transação",
+    "Valor da Transação",
+    "Valor Anterior à Transação",
+    "Valor Após a Transação",
+    "hora",
+    "dia_da_semana",
+    "ano",
+    "Classe",
+]
+
 ALVO = "Classe"
 
-SEMENTE = 42
+TIPOS = ("Pix", "Saque", "Débito", "Crédito")
 
-PESOS = (-5.2, 3.0, 2.2, 1.6, 1.0, 1.0)
-CORTES = (0.7, 3000.0, 6, 500.0)
+MAPA_DE_NOMES = {
+    "cliente": "Cliente",
+    "tipo de transacao": "Tipo de Transação",
+    "valor da transacao": "Valor da Transação",
+    "valor anterior a transacao": "Valor Anterior à Transação",
+    "valor apos a transacao": "Valor Após a Transação",
+    "horario da transacao": "Horário da Transação",
+    "classe": "Classe",
+}
+
+MAPA_DE_TIPOS = {
+    "pix": "Pix",
+    "saque": "Saque",
+    "debito": "Débito",
+    "credito": "Crédito",
+}
 
 
 class ErroDeDados(ValueError):
     """A base não tem o formato esperado."""
 
 
-def gerar(
-    transacoes: int = 10_000,
-    clientes: int = 800,
-    semente: int = SEMENTE,
-) -> pd.DataFrame:
-    """Gera a base de transações com o processo descrito no módulo."""
-    if transacoes < 100:
-        raise ValueError("São necessárias pelo menos 100 transações.")
-    if clientes < 1:
-        raise ValueError("O número de clientes precisa ser positivo.")
+def _sem_acento(texto: str) -> str:
+    decomposto = unicodedata.normalize("NFKD", str(texto))
+    return "".join(caractere for caractere in decomposto if not unicodedata.combining(caractere))
 
-    gerador = np.random.default_rng(semente)
-    cliente = gerador.integers(1, clientes + 1, transacoes)
-    tipo = gerador.choice(TIPOS, transacoes, p=[0.40, 0.15, 0.30, 0.15])
-    valor = np.round(gerador.lognormal(mean=5.3, sigma=1.2, size=transacoes), 2)
-    saldo_antes = np.round(gerador.uniform(50, 25_000, transacoes), 2)
-    hora = gerador.integers(0, 24, transacoes)
 
-    razao = valor / saldo_antes
-    base_logito, peso_razao, peso_valor, peso_hora, peso_tipo, peso_saldo = PESOS
-    corte_razao, corte_valor, corte_hora, corte_saldo = CORTES
+def _chave(texto: str) -> str:
+    return " ".join(_sem_acento(texto).strip().lower().split())
 
-    logito = (
-        base_logito
-        + peso_razao * (razao > corte_razao)
-        + peso_valor * (valor > corte_valor)
-        + peso_hora * (hora < corte_hora)
-        + peso_tipo * np.isin(tipo, ["Pix", "Saque"])
-        + peso_saldo * (saldo_antes < corte_saldo)
-    )
-    probabilidade = 1 / (1 + np.exp(-logito))
-    classe = gerador.random(transacoes) < probabilidade
 
-    return pd.DataFrame(
-        {
-            "Cliente": cliente,
-            "Tipo de Transação": tipo,
-            "Valor da Transação": valor,
-            "Valor Anterior à Transação": saldo_antes,
-            "Valor Após a Transação": np.round(saldo_antes - valor, 2),
-            "Horário da Transação": hora,
-            "Classe": classe.astype(int),
-        }
-    )
+def _normalizar_colunas(base: pd.DataFrame) -> pd.DataFrame:
+    renomear = {}
+    for coluna in base.columns:
+        chave = _chave(coluna)
+        if chave in MAPA_DE_NOMES:
+            renomear[coluna] = MAPA_DE_NOMES[chave]
+    base = base.rename(columns=renomear)
+
+    faltando = [coluna for coluna in CANONICAS if coluna not in base.columns]
+    if faltando:
+        raise ErroDeDados(f"Colunas ausentes: {', '.join(faltando)}")
+    return base[CANONICAS]
+
+
+def _normalizar_tipos(serie: pd.Series) -> pd.Series:
+    return serie.map(lambda valor: MAPA_DE_TIPOS.get(_chave(valor), str(valor).strip()))
+
+
+def _tempo(base: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Extrai hora, dia da semana e ano, aceitando timestamp ou hora numérica."""
+    bruto = base["Horário da Transação"]
+    datas = pd.to_datetime(bruto, errors="coerce")
+    if datas.notna().all():
+        return (
+            datas.dt.hour.astype(int),
+            datas.dt.day_of_week.astype(int),
+            datas.dt.year.astype(int),
+        )
+
+    horas = pd.to_numeric(bruto, errors="coerce")
+    if horas.isna().any():
+        raise ErroDeDados("'Horário da Transação' não é data válida nem hora numérica.")
+    vazio = pd.Series([-1] * len(base), index=base.index)
+    return horas.astype(int), vazio, vazio
 
 
 def carregar(caminho: str | Path) -> pd.DataFrame:
-    """Lê o CSV, valida colunas e tipos e devolve a base."""
+    """Lê, normaliza e valida o CSV de transações."""
     origem = Path(caminho)
     if not origem.exists():
         raise ErroDeDados(f"Arquivo não encontrado: {origem}")
 
-    base = pd.read_csv(origem)
-    base.columns = [coluna.strip() for coluna in base.columns]
-    faltando = [coluna for coluna in COLUNAS if coluna not in base.columns]
-    if faltando:
-        raise ErroDeDados(f"Colunas ausentes: {', '.join(faltando)}")
+    base = _normalizar_colunas(pd.read_csv(origem))
+    base["Tipo de Transação"] = _normalizar_tipos(base["Tipo de Transação"])
+    base["hora"], base["dia_da_semana"], base["ano"] = _tempo(base)
 
-    base = base[COLUNAS]
+    numericas = [
+        "Valor da Transação",
+        "Valor Anterior à Transação",
+        "Valor Após a Transação",
+        "Classe",
+    ]
+    base[numericas] = base[numericas].apply(pd.to_numeric, errors="coerce")
+    base = base[SAIDA]
+
     validar(base)
     return base.reset_index(drop=True)
 
@@ -120,19 +141,19 @@ def validar(base: pd.DataFrame) -> None:
         raise ErroDeDados("Valor da transação precisa ser positivo.")
     if not set(base["Tipo de Transação"].unique()) <= set(TIPOS):
         raise ErroDeDados("Tipo de transação desconhecido.")
-    horas = base["Horário da Transação"]
-    if horas.min() < 0 or horas.max() > 23:
-        raise ErroDeDados("Horário da transação precisa estar entre 0 e 23.")
+    if base["hora"].min() < 0 or base["hora"].max() > 23:
+        raise ErroDeDados("Hora precisa estar entre 0 e 23.")
     if len(base) < 100:
         raise ErroDeDados("Base pequena demais para treinar e avaliar.")
 
 
-def salvar(base: pd.DataFrame, caminho: str | Path) -> Path:
-    destino = Path(caminho)
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    base.to_csv(destino, index=False)
-    return destino
-
-
 def taxa_de_fraude(base: pd.DataFrame) -> float:
     return float(base[ALVO].mean())
+
+
+def periodo(base: pd.DataFrame) -> tuple[int, int] | None:
+    """Ano inicial e final cobertos pela base, quando o CSV traz timestamp."""
+    anos = base.loc[base["ano"] > 0, "ano"]
+    if anos.empty:
+        return None
+    return int(anos.min()), int(anos.max())

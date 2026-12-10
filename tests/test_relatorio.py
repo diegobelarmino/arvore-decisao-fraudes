@@ -15,12 +15,12 @@ def test_relatorio_tem_as_secoes(relatorio):
     _, texto = relatorio
     for secao in (
         "Resumo",
-        "1. Dados e geração",
+        "1. Origem dos dados",
         "2. Análise exploratória",
         "3. Preparação",
         "4. Modelo e seleção",
         "5. Avaliação",
-        "6. Trade-off e custo",
+        "6. Trade-off, custo e capacidade",
         "7. Interpretação",
         "8. Análise final",
         "9. Limitações",
@@ -28,16 +28,17 @@ def test_relatorio_tem_as_secoes(relatorio):
         assert secao.lower() in texto.lower()
 
 
-def test_relatorio_explica_origem_sintetica(relatorio):
+def test_relatorio_usa_a_base_oficial(relatorio):
     _, texto = relatorio
-    assert "não é público" in texto
-    assert "gerada" in texto
+    assert "1a49732" in texto
+    assert "13.000" in texto
 
 
-def test_relatorio_tem_analise_final(relatorio):
+def test_relatorio_explicita_o_trade_off(relatorio):
     _, texto = relatorio
-    assert "útil, mas não é bom" in texto
-    assert "precisão" in texto.lower()
+    assert "sinalizar todas as transações" in texto
+    assert "capacidade" in texto.lower()
+    assert "lift" in texto.lower()
 
 
 def test_relatorio_gera_oito_figuras(relatorio):
@@ -62,7 +63,21 @@ def test_sem_figuras_nao_cria_pasta(tmp_path):
 
 
 def test_cli_prever(capsys):
-    codigo = main(["prever", "--tipo", "Pix", "--valor", "4500", "--saldo", "800", "--hora", "3"])
+    codigo = main(
+        [
+            "prever",
+            "--tipo",
+            "Pix",
+            "--valor",
+            "4500",
+            "--saldo",
+            "800",
+            "--hora",
+            "3",
+            "--dia",
+            "0",
+        ]
+    )
     saida = capsys.readouterr().out
 
     assert codigo == 0

@@ -80,8 +80,8 @@ def distribuicoes_por_classe(base: pd.DataFrame, destino: Path) -> Path:
     eixos[1].set_xlim(0, 2)
     eixos[1].set_title("Valor / saldo anterior")
 
-    eixos[2].hist(legitima["Horário da Transação"], bins=24, alpha=0.6, color=AZUL, density=True)
-    eixos[2].hist(fraude["Horário da Transação"], bins=24, alpha=0.6, color=VERMELHO, density=True)
+    eixos[2].hist(legitima["hora"], bins=24, alpha=0.6, color=AZUL, density=True)
+    eixos[2].hist(fraude["hora"], bins=24, alpha=0.6, color=VERMELHO, density=True)
     eixos[2].set_title("Horário da transação")
 
     for eixo in eixos:
@@ -92,19 +92,24 @@ def distribuicoes_por_classe(base: pd.DataFrame, destino: Path) -> Path:
 def taxa_por_grupo(
     por_tipo: pd.DataFrame,
     por_hora: pd.DataFrame,
+    por_dia: pd.DataFrame,
     destino: Path,
 ) -> Path:
     _estilo()
-    fig, eixos = plt.subplots(1, 2, figsize=(12, 4.2))
+    fig, eixos = plt.subplots(1, 3, figsize=(15, 4.2))
 
     eixos[0].bar(por_tipo.index, por_tipo["taxa"] * 100, color=VERMELHO, width=0.5)
-    eixos[0].set_title("Taxa de fraude por tipo de transação")
+    eixos[0].set_title("Taxa de fraude por tipo")
     eixos[0].set_ylabel("% de fraude")
     eixos[0].tick_params(axis="x", rotation=15)
 
-    eixos[1].bar(por_hora.index.astype(str), por_hora["taxa"] * 100, color=VERMELHO, width=0.5)
-    eixos[1].set_title("Taxa de fraude por faixa de horário")
-    eixos[1].tick_params(axis="x", rotation=20)
+    eixos[1].bar(por_hora.index.astype(int), por_hora["taxa"] * 100, color=VERMELHO, width=0.7)
+    eixos[1].set_title("Taxa de fraude por hora")
+    eixos[1].set_xlabel("hora do dia")
+    eixos[1].set_xticks(range(0, 24, 4))
+
+    eixos[2].bar(por_dia.index.astype(str), por_dia["taxa"] * 100, color=VERMELHO, width=0.5)
+    eixos[2].set_title("Taxa de fraude por dia da semana")
 
     for eixo in eixos:
         eixo.grid(axis="y", linestyle=":", alpha=0.6)
@@ -231,6 +236,7 @@ def gerar_todas(
     base: pd.DataFrame,
     por_tipo: pd.DataFrame,
     por_hora: pd.DataFrame,
+    por_dia: pd.DataFrame,
     y_teste: np.ndarray,
     probabilidade: np.ndarray,
     tabela_limiares: pd.DataFrame,
@@ -244,7 +250,7 @@ def gerar_todas(
     return {
         "balanceamento": balanceamento(base, pasta / "balanceamento.png"),
         "distribuicoes": distribuicoes_por_classe(base, pasta / "distribuicoes.png"),
-        "taxas": taxa_por_grupo(por_tipo, por_hora, pasta / "taxas_por_grupo.png"),
+        "taxas": taxa_por_grupo(por_tipo, por_hora, por_dia, pasta / "taxas_por_grupo.png"),
         "curvas": curvas(y_teste, probabilidade, pasta / "curvas.png"),
         "limiar": limiar_e_custo(tabela_limiares, pasta / "limiar_e_custo.png"),
         "matriz": matriz_de_confusao(y_teste, probabilidade, limiar, pasta / "matriz_confusao.png"),

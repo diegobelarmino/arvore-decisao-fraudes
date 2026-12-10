@@ -126,6 +126,48 @@ def melhor_limiar_por_custo(
     }
 
 
+def limiar_por_capacidade(
+    y_real: Sequence[int],
+    probabilidade: Sequence[float],
+    capacidade: float = 0.20,
+) -> dict[str, float]:
+    """Melhor limiar que respeita um teto de alertas (capacidade de revisão).
+
+    Bancos não revisam 100% das transações: existe um time. Dado um teto de
+    alertas, escolhe-se o ponto que maximiza a sensibilidade sem estourar a fila.
+    O `lift` compara com escolher alertas ao acaso: 2,0× significa o dobro de
+    fraudes para o mesmo volume de revisão.
+    """
+    if not 0 < capacidade <= 1:
+        raise ValueError("A capacidade precisa estar entre 0 e 1.")
+
+    real = np.asarray(y_real, dtype=int)
+    prob = np.asarray(probabilidade, dtype=float)
+    candidatos = []
+    for limiar in sorted(set(np.round(prob, 4))):
+        alertas = float((prob >= limiar).mean())
+        if 0 < alertas <= capacidade:
+            base = metricas(real, prob, float(limiar))
+            candidatos.append(
+                {
+                    **base,
+                    "taxa_alertas": alertas,
+                    "lift": float(base["sensibilidade"] / alertas),
+                }
+            )
+
+    if not candidatos:
+        return {
+            "limiar": float("nan"),
+            "taxa_alertas": 0.0,
+            "sensibilidade": 0.0,
+            "especificidade": 1.0,
+            "precisao": 0.0,
+            "lift": float("nan"),
+        }
+    return max(candidatos, key=lambda item: item["sensibilidade"])
+
+
 def matriz(
     y_real: Sequence[int], probabilidade: Sequence[float], limiar: float = 0.5
 ) -> np.ndarray:

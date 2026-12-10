@@ -6,6 +6,21 @@ projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Base substituída pelo dataset oficial do desafio (13.000 transações, 11% de
+  fraude), publicado no commit `1a49732` do repositório Desenvolvimento-de-IA.
+- Colunas normalizadas (nomes sem acento, `PIX` → Pix) e horário convertido de
+  timestamp para `hora`, `dia_da_semana` e `ano`.
+- Features de tempo ampliadas: dia da semana e fim de semana.
+
+### Adicionado
+
+- `baseline_ingenuo`: política de nunca acusar, usada como piso de acurácia e custo.
+- `limiar_por_capacidade`: melhor limiar sob teto de alertas, com lift sobre
+  escolha aleatória.
+- Seção de capacidade de revisão no relatório (10%, 20% e 30%).
+
 ## [0.1.0] - 2026-12-11
 
 ### Adicionado

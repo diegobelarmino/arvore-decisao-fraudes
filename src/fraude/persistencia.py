@@ -31,8 +31,9 @@ def salvar_modelo(modelo: Pipeline, resultado: Resultado, pasta: str | Path) -> 
         "custo_total": resultado.custo_total,
         "custo_por_transacao": resultado.custo_por_transacao,
         "aviso": (
-            "Modelo treinado em base sintética. O limiar foi escolhido por custo "
-            "(FN R$ 1.000, FP R$ 15); use revisão humana antes de bloquear clientes."
+            "Modelo treinado na base oficial do desafio (13.000 transações, 11% de fraude). "
+            "O limiar foi escolhido por custo (FN R$ 1.000, FP R$ 15); use revisão humana "
+            "antes de bloquear clientes."
         ),
     }
     caminho_card.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")

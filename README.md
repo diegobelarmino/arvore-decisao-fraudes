@@ -4,71 +4,87 @@
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Banco SeguraMais: modelo de árvore de decisão para identificar transações
-fraudulentas, avaliado por **sensibilidade** (pegar fraude) e **especificidade**
-(não bloquear cliente honesto), com limiar escolhido por custo e análise crítica
-do resultado.
+Banco SeguraMais: árvore de decisão para identificar transações fraudulentas,
+avaliada por **sensibilidade** e **especificidade**, com limiar escolhido por custo,
+análise de capacidade de revisão e uma conclusão honesta sobre o resultado.
 
 Desafio da jornada de IA da [Rocketseat](https://app.rocketseat.com.br/projects/desenvolvimento-de-ia-arvore-de-decisao).
-
-> **Sobre os dados:** o CSV do desafio está no zip da plataforma e não é público.
-> Para o projeto ser reprodutível, a base é **gerada** por `fraude.dados.gerar()`,
-> com o processo documentado no módulo: 10.000 transações, ~3% de fraude, sinal
-> aprendível mas imperfeito. As colunas são exatamente as do enunciado.
+Dataset oficial do repositório
+[`rocketseat-education/Desenvolvimento-de-IA`](https://github.com/rocketseat-education/Desenvolvimento-de-IA/commit/1a497329cfc9b1afa4a4ccce737360c8547ea0a4).
 
 ## Resultado
 
 | Métrica | Valor |
 | --- | --- |
-| Transações | 10.000 (7.000 treino / 3.000 teste) |
-| Taxa de fraude | 3,03% |
-| Árvore | profundidade 3, mínimo de 100 por folha, 5 folhas |
-| ROC-AUC (validação cruzada) | 0,799 |
-| ROC-AUC (teste) | **0,762** |
-| PR-AUC (teste) | 0,124 |
-| Limiar escolhido (custo mínimo) | 0,30 |
-| Sensibilidade / especificidade | **0,725 / 0,750** |
-| Precisão | 0,083 |
-| Custo estimado no teste | R$ 35.905 (R$ 11,97 por transação) |
+| Transações | 13.000 (9.100 treino / 3.900 teste), 2022–2025 |
+| Taxa de fraude | 11,00% |
+| Árvore | profundidade 2, mínimo de 50 por folha, 4 folhas |
+| ROC-AUC (validação cruzada) | 0,602 |
+| ROC-AUC (teste) | **0,614** |
+| PR-AUC (teste) | 0,151 |
+| Acurácia (limiar 0,5) | 71,1% — **menor** que nunca acusar (89,0%) |
+| Acurácia (limiar operacional) | 79,7% — ainda menor que 89,0% |
 
-## O que isso significa
+## O achado que muda a leitura
 
-O modelo **é útil, mas não é bom** — e o enunciado permite dizer isso.
+O sinal é fraco: a árvore fica apenas 0,11 acima do acaso. Julgado por acurácia, o modelo é
+**pior** que não fazer nada — e essa é a métrica que a resolução de referência usa
+para concluir (72% de acurácia, 41% de recall).
 
-- **Precisão de 8%**: a cada doze alertas, um é fraude de verdade. O custo
-  operacional vira fila de análise manual.
-- **Sensibilidade de 73%**: uma em cada quatro fraudes passa.
-- **Especificidade de 75%**: um quarto dos clientes legítimos é bloqueado.
+Mas acurácia ignora o custo assimétrico dos erros. Com **R$ 1.000 por fraude não
+detectada** e **R$ 15 por alarme falso**:
 
-O limiar de 0,30 não é preferência: com custo de R$ 1.000 por fraude não detectada
-e R$ 15 por bloqueio indevido, é o ponto de custo mínimo. Sem definir o custo,
-"equilíbrio entre sensibilidade e especificidade" é opinião.
-
-| Limiar | Sensibilidade | Especificidade | Precisão | Custo total |
-| --- | --- | --- | --- | --- |
-| 0,10 | 0,956 | 0,083 | 0,032 | R$ 44.005 |
-| **0,30** | **0,725** | **0,750** | **0,083** | **R$ 35.905** |
-| 0,55 | 0,495 | 0,886 | 0,120 | R$ 50.965 |
-| 0,75 | 0,264 | 0,977 | 0,261 | R$ 68.020 |
-| 0,95 | 0,000 | 1,000 | 0,000 | R$ 91.000 |
-
-## Interpretabilidade
-
-A árvore tem 5 folhas e usa, em ordem de importância:
-
-| Feature | Importância |
+| Política | Custo no teste |
 | --- | --- |
-| `razao_valor_saldo` | 0,537 |
-| `Horário da Transação` | 0,408 |
-| `Tipo = Pix` | 0,055 |
-| `Valor da Transação` e demais | 0,000 |
+| Nunca acusar | R$ 429.000 |
+| **Sinalizar tudo** (custo mínimo) | **R$ 52.065** |
+| Modelo no limiar 0,5 | R$ 234.590 |
 
-`salso_negativo` e `hora_madrugada` ficam em zero: o horário contínuo e a razão já
-carregam a mesma informação. Feature derivada não é automaticamente útil.
+O ótimo de custo é sinalizar **todas** as transações — e para isso o modelo é
+dispensável. Esse é o resultado desconfortável que o dataset permite.
 
-Com 5 folhas, a árvore só produz 5 probabilidades distintas — o limiar sempre cai
-entre duas. Isso é uma limitação estrutural de árvore única; um ensemble teria
-granularidade maior.
+## Onde o modelo realmente agrega
+
+Bancos não revisam 100% das transações: existe um time. Com **capacidade de 20%**:
+
+| Capacidade | Alertas | Sensibilidade | Especificidade | Lift |
+| --- | --- | --- | --- | --- |
+| 10% | sem corte viável | — | — | — |
+| **20%** | 15,1% | 26,3% | 86,3% | **1,74×** |
+| 30% | 28,6% | 48,5% | 73,9% | 1,70× |
+
+Com 20% de capacidade, o modelo captura 26% das fraudes — 1,74× o esperado por
+sorteio. É pouco em termos absolutos, mas é a diferença entre uma fila aleatória e
+uma fila priorizada.
+
+Com 10% não há corte viável: a árvore tem 4 folhas e não oferece granularidade
+suficiente. Menos folhas, menos pontos de corte — um ensemble daria mais opções.
+
+## Por que o modelo é limitado
+
+As features são poucas e estáticas: valor, saldo, horário e tipo. `Cliente` tem
+quase um registro por cliente (12.998 únicos em 13.000), então não há histórico.
+Fraude real aparece em padrões — dispositivo, IP, localização, frequência,
+sequência — que essas colunas não capturam. Nenhum ajuste de hiperparâmetro
+resolve falta de informação.
+
+O sinal mais visível é o horário: taxa de fraude de ~17% na madrugada contra ~8%
+no horário comercial. A árvore aprendeu praticamente só isso: `hora` concentra
+96,7% da importância; o saldo anterior responde pelos 3,3% restantes, e valor,
+razão valor/saldo, tipo e dia da semana ficam em zero.
+
+## O que a resolução de referência faz e este projeto acrescenta
+
+| Item | Referência | Este projeto |
+| --- | --- | --- |
+| Modelo | árvore com `GridSearchCV` otimizando F1 | idem em espírito, otimizando ROC-AUC (independe do limiar) |
+| Métricas | acurácia, precision/recall, F1 | + especificidade, ROC-AUC, PR-AUC |
+| Limiar | 0,5 fixo | **por custo** e por **capacidade de revisão** |
+| Custo | não calculado | comparado com "não fazer nada" |
+| Features de tempo | apenas hora | hora, dia da semana e fim de semana |
+| Poda | não | `ccp_alpha` testado por validação cruzada |
+| Interpretação | matriz de confusão | importância + regras + árvore visualizada |
+| Análise final | descritiva | crítica, com o trade-off quantificado |
 
 ## Como rodar
 
@@ -79,50 +95,47 @@ pip install -e ".[dev]"
 
 fraude resumo
 fraude relatorio
-fraude prever --tipo Pix --valor 4500 --saldo 800 --hora 3
+fraude prever --tipo Pix --valor 4500 --saldo 800 --hora 3 --dia 0
 fraude treinar
 ```
 
-Se `data/raw/transacoes.csv` não existir, ele é gerado automaticamente.
-
 ## Notebook
 
-`notebooks/desafio.ipynb` — 20 células, execução passo a passo. A CI executa o
+`notebooks/desafio.ipynb` — 16 células, execução passo a passo. A CI executa o
 notebook inteiro a cada push.
 
 ## Estrutura
 
 ```text
 src/fraude/
-  dados.py        gerador documentado + leitura e validação
-  perfil.py       balanceamento, distribuições, taxas por grupo
-  features.py     razões e indicadores + pré-processamento
-  avaliacao.py    sensibilidade, especificidade, custo, limiar
-  modelo.py       grid search, poda, treino, importância
+  dados.py        normalização (nomes, tipos, timestamp → hora/dia) e validação
+  perfil.py       balanceamento, distribuições, taxa por tipo/hora/dia
+  features.py     derivadas + pré-processamento
+  avaliacao.py    sensibilidade, especificidade, custo, limiar por custo/capacidade
+  modelo.py       grid search, poda, treino, importância, baseline
   graficos.py     8 figuras
-  relatorio.py    reports/relatorio.md (inclui a análise final exigida)
+  relatorio.py    reports/relatorio.md (com a análise final)
   persistencia.py modelo.joblib + model_card.json
   cli.py          fraude resumo | relatorio | prever | treinar
-tests/            54 testes
+tests/            57 testes
 notebooks/        desafio.ipynb executado
 ```
 
 ## Decisões de método
 
-- **Sensibilidade e especificidade, não acurácia**: com 3% de fraude, acurácia de
-  97% é o que um modelo inútil entrega.
-- **Limiar por custo**: o ponto de corte é decisão de negócio, não padrão 0,5.
+- **Sensibilidade, especificidade e custo** — nunca acurácia como métrica principal.
+- **Otimização por ROC-AUC** na busca: a escolha do limiar é decisão separada.
+- **Limiar por custo e por capacidade**: o primeiro mostra que sinalizar tudo é
+  ótimo sob os custos dados; o segundo mostra o valor real de triagem.
 - **Peso balanceado** na classe minoritária.
-- **Grid search com validação estratificada**, otimizando ROC-AUC (independe do limiar).
-- **Poda testada** (`ccp_alpha` por validação cruzada): não melhorou, então alpha 0 —
-  o `min_samples_leaf` alto já evitava overfitting.
+- **Poda testada** com `ccp_alpha` por validação cruzada.
 
 ## Limitações
 
-- Base sintética: o sinal é o do gerador, não o de fraude real.
-- `Cliente` é só identificador; não há histórico por cliente.
-- Os custos (R$ 1.000 e R$ 15) são hipóteses — o limiar depende deles.
-- Uma árvore só; ensembles tendem a AUC maior ao custo de interpretabilidade.
+- Sinal fraco: nenhum modelo simples passa de ~0,62 de AUC com essas features.
+- `Cliente` não carrega histórico (quase um registro por cliente).
+- Custos (R$ 1.000 e R$ 15) são hipóteses; o limiar depende deles.
+- Árvore com 4 folhas limita a operação em capacidades muito baixas.
 - Um único split no teste final; a seleção usou validação cruzada.
 
 ## Licença

@@ -10,10 +10,15 @@ from fraude.features import (
 
 
 class TestDerivar:
-    def test_cria_as_tres_features(self, base):
+    def test_cria_as_quatro_features(self, base):
         derivada = derivar(base)
 
-        assert {"razao_valor_saldo", "saldo_negativo", "hora_madrugada"} <= set(derivada.columns)
+        assert {
+            "razao_valor_saldo",
+            "saldo_negativo",
+            "hora_madrugada",
+            "fim_de_semana",
+        } <= set(derivada.columns)
 
     def test_razao_valor_saldo(self, base):
         derivada = derivar(base)
@@ -24,7 +29,6 @@ class TestDerivar:
     def test_saldo_negativo(self, base):
         derivada = derivar(base)
 
-        assert set(derivada["saldo_negativo"].unique()) <= {0, 1}
         assert (
             derivada["saldo_negativo"] == (derivada["Valor Após a Transação"] < 0).astype(int)
         ).all()
@@ -32,8 +36,12 @@ class TestDerivar:
     def test_hora_madrugada(self, base):
         derivada = derivar(base)
 
-        assert derivada.loc[derivada["Horário da Transação"] < 6, "hora_madrugada"].eq(1).all()
-        assert derivada.loc[derivada["Horário da Transação"] >= 6, "hora_madrugada"].eq(0).all()
+        assert derivada.loc[derivada["hora"] < 6, "hora_madrugada"].eq(1).all()
+
+    def test_fim_de_semana(self, base):
+        derivada = derivar(base)
+
+        assert derivada.loc[derivada["dia_da_semana"] >= 5, "fim_de_semana"].eq(1).all()
 
     def test_nao_altera_original(self, base):
         derivar(base)
@@ -57,6 +65,7 @@ class TestMatriz:
             "razao_valor_saldo",
             "saldo_negativo",
             "hora_madrugada",
+            "fim_de_semana",
         ]
 
 

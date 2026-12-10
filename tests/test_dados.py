@@ -1,52 +1,36 @@
 import pandas as pd
 import pytest
 
-from fraude.dados import ErroDeDados, carregar, gerar, salvar, taxa_de_fraude, validar
+from fraude.dados import ErroDeDados, carregar, periodo, taxa_de_fraude, validar
 
 
-class TestGerar:
-    def test_colunas_e_tamanho(self):
-        base = gerar(transacoes=500, semente=1)
-
+class TestCarregar:
+    def test_normaliza_colunas_e_deriva_tempo(self, base):
         assert list(base.columns) == [
             "Cliente",
             "Tipo de Transação",
             "Valor da Transação",
             "Valor Anterior à Transação",
             "Valor Após a Transação",
-            "Horário da Transação",
+            "hora",
+            "dia_da_semana",
+            "ano",
             "Classe",
         ]
-        assert len(base) == 500
+        assert len(base) == 13_000
 
-    def test_reprodutivel(self):
-        a = gerar(transacoes=500, semente=7)
-        b = gerar(transacoes=500, semente=7)
+    def test_tipos_normalizados(self, base):
+        assert set(base["Tipo de Transação"]) == {"Pix", "Saque", "Débito", "Crédito"}
 
-        pd.testing.assert_frame_equal(a, b)
+    def test_taxa_de_fraude(self, base):
+        assert taxa_de_fraude(base) == pytest.approx(0.11, abs=0.01)
 
-    def test_desbalanceada(self):
-        base = gerar(transacoes=2000, semente=42)
+    def test_periodo(self, base):
+        assert periodo(base) == (2022, 2025)
 
-        assert 0.01 < taxa_de_fraude(base) < 0.06
-
-    def test_saldo_apos_e_saldo_menos_valor(self):
-        base = gerar(transacoes=200, semente=3)
-
-        esperado = (base["Valor Anterior à Transação"] - base["Valor da Transação"]).round(2)
-        assert (base["Valor Após a Transação"] == esperado).all()
-
-    def test_parametros_invalidos(self):
-        with pytest.raises(ValueError):
-            gerar(transacoes=10)
-        with pytest.raises(ValueError):
-            gerar(clientes=0)
-
-
-class TestCarregar:
-    def test_le_o_csv(self, base):
-        assert len(base) == 10_000
-        assert not base.isna().any().any()
+    def test_hora_e_dia_validos(self, base):
+        assert base["hora"].between(0, 23).all()
+        assert base["dia_da_semana"].between(0, 6).all()
 
     def test_arquivo_inexistente(self, tmp_path):
         with pytest.raises(ErroDeDados, match="não encontrado"):
@@ -54,16 +38,10 @@ class TestCarregar:
 
     def test_coluna_ausente(self, tmp_path):
         caminho = tmp_path / "incompleto.csv"
-        pd.DataFrame({"Cliente": [1], "Classe": [0]}).to_csv(caminho, index=False)
+        pd.DataFrame({"Cliente": ["a"], "Classe": [0]}).to_csv(caminho, index=False)
 
         with pytest.raises(ErroDeDados, match="Colunas ausentes"):
             carregar(caminho)
-
-    def test_salvar_e_reler(self, tmp_path):
-        base = gerar(transacoes=200, semente=5)
-        caminho = salvar(base, tmp_path / "base.csv")
-
-        assert carregar(caminho).shape == base.shape
 
 
 class TestValidar:
@@ -90,7 +68,7 @@ class TestValidar:
 
     def test_hora_invalida(self, base):
         copia = base.copy()
-        copia.loc[0, "Horário da Transação"] = 24
+        copia.loc[0, "hora"] = 24
 
         with pytest.raises(ErroDeDados, match="0 e 23"):
             validar(copia)

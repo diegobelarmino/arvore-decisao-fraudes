@@ -3,6 +3,7 @@ import pytest
 
 from fraude.modelo import (
     Resultado,
+    baseline_ingenuo,
     buscar_hiperparametros,
     criar_arvore,
     dividir,
@@ -54,11 +55,11 @@ class TestArvore:
 
 class TestBusca:
     def test_grade_pequena(self, base):
-        busca = buscar_hiperparametros(base, profundidades=(2, 3), folhas=(25, 50))
+        busca = buscar_hiperparametros(base, profundidades=(2, 3), folhas=(50, 100))
 
         assert busca.melhor_profundidade in (2, 3)
-        assert busca.melhor_folhas in (25, 50)
-        assert 0.5 < busca.melhor_roc_auc < 1.0
+        assert busca.melhor_folhas in (50, 100)
+        assert 0.5 < busca.melhor_roc_auc < 0.9
         assert len(busca.tabela) == 4
 
 
@@ -68,15 +69,25 @@ class TestPoda:
 
         assert resultado["alpha"] >= 0
         assert resultado["alphas_testados"] > 1
-        assert 0.5 < resultado["roc_auc_cv"] < 1.0
+        assert 0.5 < resultado["roc_auc_cv"] < 0.9
+
+
+class TestBaseline:
+    def test_nunca_acusar(self, base):
+        piso = baseline_ingenuo(base)
+
+        assert piso["sensibilidade"] == 0.0
+        assert piso["especificidade"] == 1.0
+        assert piso["acuracia"] == pytest.approx(1 - base["Classe"].mean())
+        assert piso["custo_total"] > 0
 
 
 class TestTreinoFinal:
     def test_metricas_consistentes(self, base):
-        _, resultado = treinar_final(base, profundidade=3, folhas=50)
+        _, resultado = treinar_final(base, profundidade=2, folhas=50)
 
         assert isinstance(resultado, Resultado)
-        assert 0.5 < resultado.roc_auc < 1.0
+        assert 0.5 < resultado.roc_auc < 0.9
         assert 0 < resultado.limiar < 1
         assert 0 <= resultado.sensibilidade <= 1
         assert 0 <= resultado.especificidade <= 1
@@ -85,8 +96,8 @@ class TestTreinoFinal:
     def test_matriz_fecha_com_o_teste(self, base):
         _, resultado = treinar_final(base, profundidade=3, folhas=50)
         _, teste = dividir(base)
-        total = resultado.tp + resultado.fp + resultado.tn + resultado.fn
 
+        total = resultado.tp + resultado.fp + resultado.tn + resultado.fn
         assert total == len(teste)
 
     def test_importancia_soma_um(self, base):
@@ -94,11 +105,9 @@ class TestTreinoFinal:
         importancias = importancia_das_features(modelo)
 
         assert importancias.sum() == pytest.approx(1.0)
-        assert len(importancias) > 0
+        assert isinstance(importancias, pd.Series)
 
     def test_importancia_ordenada(self, base):
         modelo, _ = treinar_final(base, profundidade=3, folhas=50)
-        importancias = importancia_das_features(modelo)
 
-        assert importancias.is_monotonic_decreasing
-        assert isinstance(importancias, pd.Series)
+        assert importancia_das_features(modelo).is_monotonic_decreasing

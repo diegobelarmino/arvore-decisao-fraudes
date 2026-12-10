@@ -11,6 +11,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 
 from .avaliacao import custo, melhor_limiar_por_custo, metricas
+from .dados import ALVO
 from .features import construir_pipeline, construir_preprocessador, matriz
 
 SEMENTE = 42
@@ -238,3 +239,26 @@ def importancia_das_features(modelo: Pipeline) -> pd.Series:
     nomes = preprocessador.get_feature_names_out()
     valores = modelo.named_steps["modelo"].feature_importances_
     return pd.Series(valores, index=nomes).sort_values(ascending=False)
+
+
+def baseline_ingenuo(base: pd.DataFrame) -> dict[str, float]:
+    """O piso do problema: nunca acusar fraude.
+
+    Devolve acurácia, sensibilidade, especificidade e custo dessa política.
+    Serve para mostrar que acurácia alta pode esconder um modelo inútil.
+    """
+    from .avaliacao import CUSTO_FALSO_NEGATIVO, CUSTO_FALSO_POSITIVO
+
+    taxa = float(base[ALVO].mean())
+    n = len(base)
+    fraudes = float(base[ALVO].sum())
+
+    return {
+        "acuracia": 1 - taxa,
+        "sensibilidade": 0.0,
+        "especificidade": 1.0,
+        "fraudes": fraudes,
+        "custo_total": fraudes * CUSTO_FALSO_NEGATIVO,
+        "custo_por_transacao": fraudes * CUSTO_FALSO_NEGATIVO / n,
+        "custo_falso_positivo": CUSTO_FALSO_POSITIVO,
+    }
