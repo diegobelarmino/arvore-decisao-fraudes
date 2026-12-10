@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from fraude.cli import main
@@ -82,6 +84,7 @@ def test_cli_prever(capsys):
 
     assert codigo == 0
     assert "probabilidade de fraude" in saida
+    assert "limiar operacional" in saida
     assert "decisão" in saida
 
 
@@ -92,3 +95,6 @@ def test_cli_treinar_salva_modelo(tmp_path, capsys):
     assert (tmp_path / "modelo.joblib").exists()
     assert (tmp_path / "model_card.json").exists()
     assert "model card" in capsys.readouterr().out
+
+    card = json.loads((tmp_path / "model_card.json").read_text(encoding="utf-8"))
+    assert card["limiar"] != card["limiar_por_custo"]

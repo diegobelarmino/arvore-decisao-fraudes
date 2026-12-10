@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
 
+from .avaliacao import limiar_por_capacidade
 from .dados import carregar
 from .features import COLUNAS_ENTRADA, derivar
-from .modelo import buscar_hiperparametros, treinar_final
+from .modelo import buscar_hiperparametros, dividir, treinar_final
 from .persistencia import salvar_modelo
 from .relatorio import CAMINHO_PADRAO, gerar_relatorio
 
@@ -22,23 +24,33 @@ def _carregar(caminho: str) -> pd.DataFrame:
     return carregar(Path(caminho))
 
 
+def _limiar_operacional(base: pd.DataFrame, modelo, resultado) -> float:
+    """Limiar que respeita 20% de capacidade de revisão (ou o de custo, se não houver)."""
+    _, teste = dividir(base)
+    derivada = derivar(teste)
+    X_teste = derivada[COLUNAS_ENTRADA + COLS_DERIVADAS]
+    probabilidade = modelo.predict_proba(X_teste)[:, 1]
+    operacional = limiar_por_capacidade(teste["Classe"].to_numpy(), probabilidade, 0.20)
+    limiar = float(operacional["limiar"])
+    return resultado.limiar if math.isnan(limiar) else limiar
+
+
 def _comando_resumo(args: argparse.Namespace) -> int:
     base = _carregar(args.dados)
     busca = buscar_hiperparametros(base)
-    _, resultado = treinar_final(
+    modelo, resultado = treinar_final(
         base, profundidade=busca.melhor_profundidade, folhas=busca.melhor_folhas
     )
+    limiar = _limiar_operacional(base, modelo, resultado)
 
     print(f"transações:        {len(base):,}".replace(",", "."))
     print(f"taxa de fraude:    {base['Classe'].mean():.2%}")
     print(f"árvore:            profundidade {resultado.profundidade}, {resultado.folhas} por folha")
     print(f"ROC-AUC (teste):   {resultado.roc_auc:.3f}")
-    print(f"limiar por custo:  {resultado.limiar:.2f}")
-    print(f"sensibilidade:     {resultado.sensibilidade:.3f}")
-    print(f"especificidade:    {resultado.especificidade:.3f}")
-    print(f"precisão:          {resultado.precisao:.3f}")
+    print(f"limiar operacional (20% de capacidade): {limiar:.2f}")
+    print(f"limiar de custo mínimo (referência):    {resultado.limiar:.2f}")
     print(
-        f"custo no teste:    R$ {resultado.custo_total:,.2f}".replace(",", "X")
+        f"custo no limiar de custo: R$ {resultado.custo_total:,.2f}".replace(",", "X")
         .replace(".", ",")
         .replace("X", ".")
     )
@@ -77,14 +89,16 @@ def _comando_prever(args: argparse.Namespace) -> int:
     completa = derivar(linha)
     X = completa[COLUNAS_ENTRADA + COLS_DERIVADAS]
     probabilidade = float(modelo.predict_proba(X)[0, 1])
-    decidido = "FRAUDE" if probabilidade >= resultado.limiar else "legítima"
+    limiar = _limiar_operacional(base, modelo, resultado)
+    decidido = "FRAUDE" if probabilidade >= limiar else "legítima"
 
     print(
         f"transação: {args.tipo} de R$ {args.valor:,.2f} com saldo "
         f"R$ {args.saldo:,.2f} às {args.hora}h (dia {args.dia})"
     )
     print(f"probabilidade de fraude: {probabilidade:.3f}")
-    print(f"limiar em uso:           {resultado.limiar:.2f}")
+    print(f"limiar operacional:      {limiar:.2f} (20% de capacidade de revisão)")
+    print(f"limiar de custo mínimo:  {resultado.limiar:.2f} (referência; sinaliza tudo)")
     print(f"decisão:                 {decidido}")
     return 0
 
@@ -95,10 +109,14 @@ def _comando_treinar(args: argparse.Namespace) -> int:
     modelo, resultado = treinar_final(
         base, profundidade=busca.melhor_profundidade, folhas=busca.melhor_folhas
     )
-    caminho_modelo, caminho_card = salvar_modelo(modelo, resultado, args.saida)
+    limiar = _limiar_operacional(base, modelo, resultado)
+    caminho_modelo, caminho_card = salvar_modelo(
+        modelo, resultado, args.saida, limiar_operacional=limiar
+    )
     print(f"modelo salvo em: {caminho_modelo}")
     print(f"model card:      {caminho_card}")
     print(f"ROC-AUC:         {resultado.roc_auc:.3f}")
+    print(f"limiar salvo:    {limiar:.2f} (20% de capacidade)")
     return 0
 
 

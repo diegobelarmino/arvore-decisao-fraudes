@@ -11,7 +11,12 @@ from sklearn.pipeline import Pipeline
 from .modelo import Resultado
 
 
-def salvar_modelo(modelo: Pipeline, resultado: Resultado, pasta: str | Path) -> tuple[Path, Path]:
+def salvar_modelo(
+    modelo: Pipeline,
+    resultado: Resultado,
+    pasta: str | Path,
+    limiar_operacional: float | None = None,
+) -> tuple[Path, Path]:
     destino = Path(pasta)
     destino.mkdir(parents=True, exist_ok=True)
 
@@ -19,10 +24,15 @@ def salvar_modelo(modelo: Pipeline, resultado: Resultado, pasta: str | Path) -> 
     caminho_card = destino / "model_card.json"
     joblib.dump(modelo, caminho_modelo)
 
+    limiar = resultado.limiar
+    if limiar_operacional is not None and limiar_operacional == limiar_operacional:
+        limiar = limiar_operacional
+
     card = {
         "profundidade": resultado.profundidade,
         "folhas_por_no": resultado.folhas,
-        "limiar": resultado.limiar,
+        "limiar": limiar,
+        "limiar_por_custo": resultado.limiar,
         "sensibilidade": resultado.sensibilidade,
         "especificidade": resultado.especificidade,
         "precisao": resultado.precisao,
@@ -32,8 +42,9 @@ def salvar_modelo(modelo: Pipeline, resultado: Resultado, pasta: str | Path) -> 
         "custo_por_transacao": resultado.custo_por_transacao,
         "aviso": (
             "Modelo treinado na base oficial do desafio (13.000 transações, 11% de fraude). "
-            "O limiar foi escolhido por custo (FN R$ 1.000, FP R$ 15); use revisão humana "
-            "antes de bloquear clientes."
+            "O limiar salvo é o operacional (20% de capacidade); o limiar de custo mínimo "
+            "sinaliza tudo e serve apenas de referência. Use revisão humana antes de "
+            "bloquear clientes."
         ),
     }
     caminho_card.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
