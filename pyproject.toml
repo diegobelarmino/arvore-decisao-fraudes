@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arvore-decisao-fraudes"
+version = "0.1.0"
+description = "Classificação de fraudes em transações bancárias com árvore de decisão, limiar por custo e análise crítica"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Diego Belarmino" }]
+dependencies = [
+  "pandas>=2.2",
+  "matplotlib>=3.9",
+  "scikit-learn>=1.5",
+  "joblib>=1.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+notebook = ["nbconvert>=7.16", "ipykernel>=6.29"]
+
+[project.scripts]
+fraude = "fraude.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/diegobelarmino/arvore-decisao-fraudes"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fraude = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
